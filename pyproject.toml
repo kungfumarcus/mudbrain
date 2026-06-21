@@ -3,70 +3,24 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ai-evolution-colosseum"
+name = "mudbrain"
 version = "0.1.0"
-description = "AI agents competing and evolving in a fantasy MUD world"
+description = "LLM-driven agents learning to survive in a ROM MUD world"
 authors = [{name = "kungfumarcus"}]
 license = {text = "MIT"}
 readme = "README.md"
-requires-python = ">=3.9"
-classifiers = [
-    "Development Status :: 3 - Alpha",
-    "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-]
-
-dependencies = [
-    "click>=8.0.0",
-    "PyYAML>=6.0.0",
-    "psycopg2-binary>=2.9.0",
-    "sqlalchemy>=2.0.0",
-    "pydantic>=2.0.0",
-    "fastapi>=0.100.0",
-    "uvicorn>=0.20.0",
-    "stable-baselines3>=2.0.0",
-    "neat-python>=0.93",
-    "gymnasium>=0.28.0",
-]
+requires-python = ">=3.11"
 
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0.0",
-    "pytest-timeout>=2.0.0",
-    "pytest-env>=0.8.0",
-    "flake8>=5.0.0",
-    "pylint>=2.15.0",
-    "mypy>=1.0.0",
     "black>=23.0.0",
-]
-
-[project.scripts]
-mud-manager = "aicolosseum.mud_manager.main:cli"
-agent-host = "aicolosseum.agent_host.main:cli"
-
-[tool.pytest.ini_options]
-minversion = "7.0"
-addopts = "-ra -q --tb=short"
-testpaths = ["tests"]
-env = [
-    "AICOLOSSEUM_TEST_MODE=1",
+    "ruff>=0.1.0",
 ]
 
 [tool.black]
 line-length = 88
-target-version = ['py39']
+target-version = ["py311"]
 
-[tool.flake8]
-max-line-length = 88
-extend-ignore = "E203,W503"
-
-[tool.mypy]
-python_version = "3.9"
-warn_return_any = true
-warn_unused_configs = true
-disallow_untyped_defs = true
+[tool.ruff]
+line-length = 88

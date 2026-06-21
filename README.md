@@ -1,89 +1,43 @@
 # MudBrain
 
-**Graph-enhanced PPO agents learning to survive in a fantasy MUD world.**
+LLM-driven agents learning to survive in a ROM MUD world.
 
-## Project Overview
+## Overview
 
-Graph-PPO agents learn to survive in a persistent ROM MUD world through:
-- **Graph-based reasoning** about game world relationships and entities using DGL networks
-- **Semantic understanding** via sentence transformers and graph neural networks
-- **Persistent memory** of world knowledge stored in individual Neo4j databases per agent
-- **Training-as-action** where agents autonomously decide when to improve themselves
-- **Comprehensive logging** of all MUD interactions with pattern recognition and coverage analysis
-
-## Key Features
-
-- **Graph-PPO Intelligence** - PPO enhanced with DGL graph neural networks for relational reasoning
-- **Individual Agent Databases** - Each agent maintains its own Neo4j graph database for persistent knowledge
-- **Autonomous Training** - Agents choose when to train vs act, with resource consequences for their decisions
-- **MUD News Network** - Claude API analyzes agent behaviors and creates engaging narratives
-- **Comprehensive MUD Logging** - Every message logged with unified pattern matching and coverage tracking
-- **PostgreSQL Schema** - 9-table database design covering agent lifecycle, training data, and message processing
-- **Docker Health Monitoring** - Automatic container restart on failure with health check endpoints
+Agents connect to a ROM 2.4b6 MUD via telnet and play autonomously. Each agent is driven by a local LLM (served via Ollama) that reads MUD output and issues commands. The LLM owns its own memory, split into immediate context (current plan and situation) and general context (accumulated world knowledge). General context persists across deaths and can be combined across agents to seed new ones.
 
 ## Architecture
 
-- **Graph-PPO Core** - DGL graph networks replace standard PPO MLPs for relational reasoning
-- **Individual Agent Memory** - Each agent has its own Neo4j database for personalized world knowledge
-- **Comprehensive MUD Integration** - ROM 2.4b6 with complete message logging and pattern tracking
-- **PostgreSQL Backend** - 9-table schema handling agent lifecycle, training sessions, and MUD message processing
-- **Claude API Integration** - Agent naming, character generation, and MUD News Network analysis
-- **Docker Architecture** - Health-monitored containers with automatic restart capabilities
-
-## Technical Architecture
-
-### Database Schema (PostgreSQL)
-- **agent** - Agent lifecycle and metadata
-- **mud_message** - Complete logging of all MUD text for debugging and analysis
-- **agent_action** - Immutable audit log of every action taken by agents
-- **mud_message_match** - Pattern matching results with graph JSON representations (crucial persistent data)
-- **ppo_model_checkpoint** - Neural network state persistence and training history
-- **agent_resource_usage** - CPU/memory tracking and resource management
-
-### Semantic Knowledge (Neo4j per Agent)
-- **Agent nodes** - Agent identity, strategy, and current state
-- **Entity nodes** - NPCs, items, environmental objects with learned properties
-- **Location nodes** - Rooms, areas, and spatial memory with safety assessments
-- **Event nodes** - Actions, experiences, and learned patterns
-- **Relationships** - How entities interact, connect, and influence each other
-
-### Docker Containers
-- **mud-server** - `rom:2.4b6` - ROM MUD with fantasy world
-- **mud-manager** - `mudbrain-manager:latest` - FastAPI service managing database operations and agent lifecycle
-- **agent-host** - `mudbrain-agent:latest` - FastAPI service running Graph-PPO agents (scales horizontally)
-- **mud-news-network** - `mudbrain-news:latest` - FastAPI service with Claude API for narrative generation
-- **neo4j** - `neo4j:latest` - Individual graph databases per agent for semantic world knowledge
-- **postgres** - `postgres:15` - Unified backend for agent data, training history, and MUD message logging
-
-### Core Components
-- **Graph-PPO Networks** - DGL-based policy and value networks using GraphSAGE convolutions
-- **Semantic Event Processing** - Sentence transformers convert MUD text to node features for graph construction
-- **Individual Agent Memory** - Each agent maintains its own Neo4j database for personalized world knowledge
-- **Action DSL Generation** - JSON-format semantic actions from {"move": ["north", "me"]} to complex nested structures
-- **MUD News Network** - Claude API creates engaging stories from agent behavior patterns and interactions
-- **Training Resource Management** - Agents decide when to train with configurable resource consequences
-- **Comprehensive Message Logging** - Every MUD message tracked with pattern matching and coverage analysis
-- **FastAPI Event-Driven Architecture** - Async services responding to database events and telnet connections
-
-### Agent Flow
 ```
-MUD Text → Semantic Events → Graph Construction → Graph-PPO → JSON Actions → MUD Commands
-                    ↓                                     ↑
-              PostgreSQL Audit Log              Individual Neo4j Graph
-              (raw text, actions,              (semantic relationships,
-               pattern matches)                learned knowledge)
+ROM MUD Server
+    ↕ telnet (N agents)
+Agent Hosts (N containers, one per agent)
+    ↕ WebSocket
+mud-manager (LLM broker + lifecycle + news)
+    ↕ HTTP
+Ollama Pool (M LLM instances)
+    ↕
+PostgreSQL (all persistent state)
 ```
 
-### Data Separation Strategy
-- **PostgreSQL** - System operations, audit trails, debugging data that never gets deleted
-- **Neo4j** - Semantic knowledge and relationships that agents can modify and prune
-- **Key insight** - Raw logs stay forever in PostgreSQL, but semantic memory in Neo4j is agent-controlled
+N agents and M LLM instances scale independently. The broker routes agent requests to idle Ollama instances.
 
-### MVP Success Criteria
-- **2-3 agents minimum** for validation of multi-agent interactions
-- **Agent-controlled training** with measurable performance impact
-- **Individual Neo4j databases** successfully storing and retrieving semantic knowledge
-- **Comprehensive logging** with 95%+ pattern match coverage of MUD messages
-- **Automatic restart** of failed agents with proper health monitoring
-- **MUD News Network** generating engaging narratives from agent behaviors
-- **FastAPI services** with clean async event handling and database connectivity
+## Key Design Decisions
+
+- **LLM owns its context** — the system does not filter or pre-select what the agent remembers
+- **One agent per container** — clean isolation, scale by adding containers
+- **Actions fired immediately** — all queued commands sent to MUD at once; LLM plans next while MUD processes
+- **Split context** — `immediate` (cleared on death) and `general` (persists, transferable)
+- **No GPU required** — runs CPU-only on developer hardware; swap model when hardware improves
+
+## Specifications
+
+See [specs/](specs/) for full documentation.
+
+## Stack
+
+- **MUD**: ROM 2.4b6
+- **LLM runtime**: Ollama (default model: Qwen 2.5 3B Q4)
+- **Services**: Python / FastAPI
+- **Database**: PostgreSQL 15
+- **Orchestration**: Docker Compose

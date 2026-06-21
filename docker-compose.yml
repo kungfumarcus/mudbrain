@@ -6,29 +6,11 @@ services:
     environment:
       POSTGRES_DB: mudbrain
       POSTGRES_USER: mudbrain
-      POSTGRES_PASSWORD: mudbrain
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mudbrain}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mudbrain"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  neo4j:
-    image: neo4j:5.15
-    environment:
-      NEO4J_AUTH: neo4j/mudbrain
-      NEO4J_PLUGINS: '["apoc"]'
-    ports:
-      - "7474:7474"
-      - "7687:7687"
-    volumes:
-      - neo4j_data:/data
-    healthcheck:
-      test: ["CMD", "cypher-shell", "-u", "neo4j", "-p", "mudbrain", "RETURN 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -43,107 +25,50 @@ services:
       timeout: 5s
       retries: 5
 
-  mudbrain-manager:
+  mud-manager:
     build:
       context: .
-      dockerfile: mudbrain-manager/Dockerfile
+      dockerfile: mud-manager/Dockerfile
     environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: mudbrain
-      POSTGRES_PASSWORD: mudbrain
-      POSTGRES_DB: mudbrain
-      NEO4J_URI: bolt://neo4j:7687
-      NEO4J_USER: neo4j
-      NEO4J_PASSWORD: mudbrain
+      DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@postgres/mudbrain
+      MUD_HOST: mud-server
+      MUD_PORT: "4000"
+      LLM_MODEL: ${LLM_MODEL:-claude-haiku-4-5-20251001}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
     ports:
-      - "8001:8001"
+      - "8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
-      neo4j:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8001/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  mudbrain-agent-1:
-    build:
-      context: .
-      dockerfile: mudbrain-agent/Dockerfile
-    environment:
-      AGENT_ID: agent_001
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: mudbrain
-      POSTGRES_PASSWORD: mudbrain
-      POSTGRES_DB: mudbrain
-      NEO4J_URI: bolt://neo4j:7687
-      NEO4J_USER: neo4j
-      NEO4J_PASSWORD: mudbrain
-    ports:
-      - "8002:8002"
-    depends_on:
-      mudbrain-manager:
-        condition: service_healthy
       mud-server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8002/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  mudbrain-agent-2:
+  agent-host:
     build:
       context: .
-      dockerfile: mudbrain-agent/Dockerfile
+      dockerfile: agent-host/Dockerfile
     environment:
-      AGENT_ID: agent_002
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: mudbrain
-      POSTGRES_PASSWORD: mudbrain
-      POSTGRES_DB: mudbrain
-      NEO4J_URI: bolt://neo4j:7687
-      NEO4J_USER: neo4j
-      NEO4J_PASSWORD: mudbrain
-    ports:
-      - "8004:8002"
+      DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@postgres/mudbrain
+      MUD_HOST: mud-server
+      MUD_PORT: "4000"
+      BROKER_URL: ws://mud-manager:8000/broker
     depends_on:
-      mudbrain-manager:
+      mud-manager:
         condition: service_healthy
-      mud-server:
-        condition: service_healthy
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: on-failure
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8002/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  mudbrain-news:
-    build:
-      context: .
-      dockerfile: mudbrain-news/Dockerfile
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_USER: mudbrain
-      POSTGRES_PASSWORD: mudbrain
-      POSTGRES_DB: mudbrain
-    ports:
-      - "8003:8003"
-    depends_on:
-      mudbrain-manager:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8003/health || exit 1"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
 
 volumes:
   postgres_data:
-  neo4j_data:
