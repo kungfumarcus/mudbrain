@@ -1,0 +1,34 @@
+#3200
+giant rat rat~
+a giant rat~
+A giant rat scurries through the dark, teeth bared.
+~
+~
+efg k 0 S
+6 1 40 6d8+15 1d6+2
+0 200
+8 8 0
+
+#3201
+skeleton~
+a skeleton warrior~
+The bones of a long-dead warrior clatter toward you.
+~
+~
+efgq k -700 S
+8 2 20 8d8+20 2d4+2
+10 350
+8 8 0
+
+#3202
+cultist fanatic~
+a cult fanatic~
+A wild-eyed fanatic guards the vault, muttering dark prayers.
+~
+~
+efgn k -800 S
+10 3 30 10d8+30 2d6+3
+50 500
+8 8 1
+
+$

@@ -3,7 +3,7 @@
 ## Services
 
 ```
-mud-server      ROM 2.4b6 MUD
+mud-server      MUD server (CircleMUD 3.1, built from source)
 mud-manager     lifecycle, LLM broker (via LiteLLM), news generation
 agent-host      one agent per replica (scale N)
 postgres        central database

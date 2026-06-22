@@ -1,0 +1,34 @@
+#3100
+wolf~
+a wolf~
+A grey wolf prowls here, hackles raised.
+~
+~
+fghm 0 0 S
+3 0 30 3d8+5 1d6+1
+0 75
+8 8 0
+
+#3101
+bandit~
+a bandit~
+A rough-looking bandit blocks the path, hand on weapon.
+~
+~
+fgl 0 -400 S
+5 1 50 5d8+10 1d6+2
+15 150
+8 8 1
+
+#3102
+goblin~
+a forest goblin~
+A squat goblin lurks here, beady eyes watching for dropped loot.
+~
+~
+cfg 0 -500 S
+4 0 80 4d6+5 1d4+1
+5 100
+8 8 0
+
+$

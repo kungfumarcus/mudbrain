@@ -1,0 +1,78 @@
+#3000
+city guard guard~
+the city guard~
+A city guard patrols here, watching for troublemakers.
+~
+~
+egi 0 700 S
+8 2 0 8d8+20 1d8+3
+0 300
+8 8 1
+
+#3001
+shopkeeper keeper~
+the shopkeeper~
+The shopkeeper stands behind the counter, ready to trade.
+~
+~
+benq 0 0 S
+10 2 -10 10d8+20 1d4+1
+1000 0
+8 8 1
+
+#3002
+innkeeper barkeep~
+the innkeeper~
+The innkeeper eyes you over a half-polished mug.
+~
+~
+aben 0 0 S
+10 2 -10 10d8+20 1d4+1
+500 0
+8 8 0
+
+#3003
+warrior guildmaster master trainer~
+the Warrior Guildmaster~
+A scarred veteran stands here, arms folded, ready to train warriors.
+~
+~
+bnoq 0 0 S
+20 5 -20 20d8+100 2d6+5
+0 0
+8 8 1
+
+#3004
+mage guildmaster master trainer~
+the Mage Guildmaster~
+A robed figure studies a tome, ready to instruct those of magical talent.
+~
+~
+bnoq 0 0 S
+20 5 -20 20d8+100 2d6+5
+0 0
+8 8 0
+
+#3005
+cleric guildmaster master trainer~
+the Cleric Guildmaster~
+A serene priest waits to guide those who serve the divine.
+~
+~
+bnoq 0 0 S
+20 5 -20 20d8+100 2d6+5
+0 0
+8 8 0
+
+#3006
+thief guildmaster master trainer~
+the Thief Guildmaster~
+A lean figure leans against the wall, watching everything.
+~
+~
+bnoq 0 0 S
+20 5 -20 20d8+100 2d6+5
+0 0
+8 8 1
+
+$

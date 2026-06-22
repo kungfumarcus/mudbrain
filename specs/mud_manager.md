@@ -31,14 +31,12 @@ Agents are the only side that initiates requests. The broker never reaches out t
 
 ```json
 {
-  "agent_id": "uuid",
   "system_prompt": "...",
-  "immediate": "...",
-  "general": "...",
-  "mud_buffer": "...",
-  "last_commands": ["go north", "kill orc"]
+  "user_content": "## Current situation\n...\n\n## MUD output\n..."
 }
 ```
+
+`user_content` is a pre-assembled string built by agent-host. The broker passes it directly to the LLM — it has no knowledge of `immediate`, `general`, or `mud_buffer` as separate concepts.
 
 ### Response format (broker → agent)
 
@@ -46,35 +44,46 @@ Agents are the only side that initiates requests. The broker never reaches out t
 {
   "actions": ["flee", "quaff potion"],
   "immediate": "Took damage. Orc too strong. Retreating north.",
-  "general": "Orcs in this area are stronger than expected. Potions help."
+  "general": "Orcs in this area are stronger than expected. Potions help.",
+  "usage": { "input_tokens": 412, "output_tokens": 38, "model_used": "claude-haiku-4-5-20251001" },
+  "error": null
 }
 ```
 
+### Scheduling
+
+With the Claude API backend, all LLM calls are concurrent async calls — agent requests and manager requests (name generation, news, context combination) run in parallel with no internal queue. Claude's infrastructure handles concurrency.
+
+Manager code calls `litellm.acompletion()` directly and never goes through the WebSocket broker. The broker is only for agent-host connections.
+
+If a local inference backend (Ollama) is added in future, a priority queue will be needed — agent requests first, manager requests when idle — since local inference is single-threaded per instance.
+
 ### News generation
 
-mud-manager submits news generation requests through the broker on its own behalf, using the same LiteLLM call path as agent requests.
+mud-manager submits news generation requests via direct LiteLLM calls on a timer, independently of the broker.
 
 ## Agent Lifecycle Management
 
 ### Spawning
 
-When a new agent is needed (at startup or after culling):
+When a new agent is needed, `character_maker.py` (a mud-manager utility) creates the agent record:
 
-1. Call LLM to generate a unique character name — a short, fantasy-appropriate prompt returning a single name. Check against existing `agents.character_name` values and retry if taken.
-2. Assign character class and race (weighted for population balance; fixed for agent lifetime)
+1. Call LLM (`call_once`) to generate a unique character name. Check against existing `agents.character_name` values and retry if taken.
+2. Assign character class (weighted for population balance; fixed for the agent's lifetime)
 3. Generate a secure password
 4. Assemble system prompt from template + character identity
-5. Write agent record to postgres
-6. Open a temporary telnet connection to ROM and drive character creation (name, password, class, race, gender, stat roll)
-7. Disconnect temporary connection
-8. Signal agent-host to connect and begin the agent loop
+5. Write agent record to postgres with `status = 'active'`
+
+**MUD character creation is lazy.** mud-manager does not touch the MUD. The first time an agent-host logs in with the agent's credentials, agent-host drives the creation menus itself. Subsequent logins skip creation entirely.
 
 ### Death handling
 
-When notified of an agent death by agent-host:
+When `POST /death/{character_id}` is called by agent-host:
 
-1. Schedule restart after a delay (configurable per death cause)
-2. Check for death loop (same cause, same location, repeated quickly) — if detected, extend delay or flag for review
+1. Mark the `characters` row `status = 'dead'`, record cause, set `ended_at`
+2. `immediate` is **not** cleared — the agent needs it to navigate back and retrieve its corpse on respawn
+
+The agent-host container exits after reporting death. Docker restart policy triggers a new container, which calls `/assign` and begins a fresh session.
 
 ### Population management
 
@@ -85,7 +94,7 @@ mud-manager maintains a target agent population. If active agents fall below tar
 Agents are scored by `XP gained / time alive` across all their completed characters rows. Dying frequently reduces this score because dead time counts against the denominator.
 
 Bottom performers (configurable %, default 20%) are culled:
-1. Issue a `freeze <character_name>` command to ROM (via a privileged telnet connection) to prevent the character logging in again
+1. Issue a `freeze <character_name>` command to the MUD (via a privileged telnet connection) to prevent the character logging in again
 2. Set `agents.status = 'culled'` in postgres
 3. Close the current `characters` row with `status = 'culled'`
 

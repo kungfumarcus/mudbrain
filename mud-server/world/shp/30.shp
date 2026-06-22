@@ -1,0 +1,57 @@
+* General Store (keeper 3001, room 3001)
+#1
+3000
+3001
+3002
+3003
+3004
+-1
+1.1
+0.8
+1
+5
+9
+19
+-1
+Buy something or get out.~
+Come back when we're open.~
+I don't carry that.~
+I don't have that in stock right now.~
+I won't buy that.~
+I can't afford that right now.~
+You can't afford that.~
+$n buys $p.~
+$n sells $p.~
+3001
+0
+3001
+-1
+0 23
+0 0
+1
+
+* The Rusty Flagon (keeper 3002, room 3003)
+#2
+3006
+3005
+-1
+1.2
+0.0
+-1
+What'll it be?~
+We're closed.~
+I don't serve that.~
+~
+I won't buy that.~
+~
+You can't afford it.~
+$n orders $p.~
+~
+3002
+0
+3003
+-1
+0 23
+0 0
+1
+-1

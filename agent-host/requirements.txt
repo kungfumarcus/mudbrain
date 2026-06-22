@@ -1,5 +1,6 @@
 fastapi
 uvicorn[standard]
 asyncpg
-websockets
 telnetlib3
+httpx
+pydantic-settings

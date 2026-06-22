@@ -1,11 +1,11 @@
 """agent-host: manages one agent's MUD connection and LLM loop."""
 
 import asyncio
-import os
 
 from fastapi import FastAPI
 
 from agent_loop import AgentLoop
+from settings import settings
 
 app = FastAPI(title="agent-host")
 
@@ -16,10 +16,10 @@ _loop: AgentLoop | None = None
 async def startup() -> None:
     global _loop
     _loop = AgentLoop(
-        broker_url=os.environ["BROKER_URL"],
-        mud_host=os.environ["MUD_HOST"],
-        mud_port=int(os.environ.get("MUD_PORT", "4000")),
-        db_url=os.environ["DATABASE_URL"],
+        manager_url=settings.manager_url,
+        mud_host=settings.mud_host,
+        mud_port=settings.mud_port,
+        db_url=settings.database_url,
     )
     asyncio.create_task(_loop.run())
     print("agent-host ready")
@@ -27,9 +27,9 @@ async def startup() -> None:
 
 @app.get("/health")
 async def health() -> dict:
-    return {
-        "status": "healthy",
-        "service": "agent-host",
-        "agent_id": _loop.agent_id if _loop else None,
-        "loop_state": _loop.state if _loop else "not_started",
-    }
+    state = _loop.state if _loop else "not_started"
+    if state in ("stopped", "not_started"):
+        print(f"[health] UNHEALTHY: loop state={state}", flush=True)
+        from fastapi import Response
+        return Response(content=f"loop state={state}", status_code=503)
+    return {"status": "healthy", "service": "agent-host", "loop_state": state}

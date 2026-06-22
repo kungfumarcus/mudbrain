@@ -1,0 +1,46 @@
+#3100
+Forest Road~
+   A rutted dirt road running north from the town gate. Scrubby fields border either
+side. The forest is a dark smudge ahead. Millhaven's gate lies to the south.
+~
+31 0 2
+D0
+~
+~
+0 -1 3101
+D2
+~
+~
+0 -1 3004
+S
+
+#3101
+Forest Entrance~
+   The road narrows where the trees close in. Gnarled roots cross the path and the
+canopy blocks much of the light. The open road is to the south; the forest deepens
+to the north.
+~
+31 0 3
+D0
+~
+~
+0 -1 3102
+D2
+~
+~
+0 -1 3100
+S
+
+#3102
+Forest Depths~
+   Deep woodland, far enough from town that all sounds of civilisation are lost. The
+undergrowth is thick and shadows pool between the trees. A faint trail leads back
+south toward the forest entrance.
+~
+31 0 3
+D2
+~
+~
+0 -1 3101
+S
+$

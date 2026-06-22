@@ -59,7 +59,7 @@ last_commands       The full list of commands fired to the MUD in the previous c
 
 `actions` — array of raw MUD command strings. May be empty if the LLM wants to observe more MUD output before committing to a plan.
 
-`immediate` — the agent's current situation, plan, and short-term intent. Replaces the previous value each turn. Cleared on death.
+`immediate` — the agent's current situation, plan, and short-term intent. Replaces the previous value each turn. **Preserved across death** — the agent retains its last known situation so it can navigate back and retrieve its corpse.
 
 `general` — accumulated world knowledge and tactical patterns. Replaces the previous value each turn. Persists across deaths and is transferable to new agents.
 
@@ -81,13 +81,13 @@ Both `immediate` and `general` are bounded by configured max token lengths. If e
 
 Both fields are persisted to postgres after every LLM response.
 
-On death: `general` is reloaded on respawn — the agent retains world knowledge across deaths. `immediate` is cleared — the agent starts each new life without stale plans or situational assumptions.
+On death: both `immediate` and `general` are reloaded on respawn. `immediate` is preserved so the agent can navigate back to its corpse. `general` persists world knowledge across deaths.
 
 On new agent creation seeded from a top performer: the new agent receives the source agent's `general` context. Its `immediate` starts empty.
 
 ## MUD Tick Speed
 
-ROM MUD's tick rate is set in `merc.h` (`PULSE_PER_SECOND`). During development this is set low to give the LLM enough time to respond before the next game update. Increase it as LLM response times improve or hardware is upgraded.
+Combat round length is set via the `PULSE_VIOLENCE_SECS` build arg in `mud-server/Dockerfile` (default 6s). Increase it if LLM response times are too slow; decrease it once the system is running well.
 
 ## Error Handling
 

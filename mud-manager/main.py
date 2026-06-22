@@ -1,65 +1,41 @@
-"""mud-manager: LLM broker, agent lifecycle, news generation."""
-
-import asyncio
-import json
-import os
+"""mud-manager entry point."""
 
 import asyncpg
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI
 
-from shared.database import get_db_connection
 from database_init import initialize_schema
+from settings import settings
+import llm_broker
+import agent_manager
+import observer
 
 app = FastAPI(title="mud-manager")
-
-# agent_id -> websocket, for broker connections
-_broker_connections: dict[str, WebSocket] = {}
+app.include_router(llm_broker.router)
+app.include_router(agent_manager.router)
 
 
 @app.on_event("startup")
 async def startup() -> None:
-    conn = await get_db_connection()
-    try:
+    pool = await asyncpg.create_pool(settings.database_url)
+    agent_manager.set_pool(pool)
+    llm_broker.set_pool(pool)
+    async with pool.acquire() as conn:
         await initialize_schema(conn)
-    finally:
-        await conn.close()
-    print("mud-manager ready")
+    await observer.connect(settings.mud_host, settings.mud_port, settings.observer_password)
+    try:
+        await llm_broker.call_once("ping")
+    except Exception as e:
+        print(f"[startup] LLM warmup failed (non-fatal): {e}", flush=True)
+    print(f"mud-manager ready — model: {settings.llm_model}")
 
 
 @app.get("/health")
 async def health() -> dict:
-    return {
-        "status": "healthy",
-        "service": "mud-manager",
-        "connected_agents": len(_broker_connections),
-    }
-
-
-@app.websocket("/broker")
-async def broker(websocket: WebSocket) -> None:
-    await websocket.accept()
-    agent_id: str | None = None
-    try:
-        # First message must identify the agent
-        envelope = await websocket.receive_json()
-        agent_id = envelope["agent_id"]
-        _broker_connections[agent_id] = websocket
-        print(f"Agent {agent_id} connected to broker")
-
-        while True:
-            request = await websocket.receive_json()
-            # TODO: call LiteLLM with request payload, return parsed response
-            # See specs/mud_manager.md — broker protocol and LiteLLM integration
-            response = {
-                "actions": [],
-                "immediate": "",
-                "general": request.get("general", ""),
-            }
-            await websocket.send_json(response)
-
-    except WebSocketDisconnect:
-        pass
-    finally:
-        if agent_id:
-            _broker_connections.pop(agent_id, None)
-            print(f"Agent {agent_id} disconnected from broker")
+    issues = []
+    if observer._conn is None or not observer._conn.connected:
+        issues.append("observer not connected")
+    if issues:
+        print(f"[health] UNHEALTHY: {', '.join(issues)}", flush=True)
+        from fastapi import Response
+        return Response(content=str(issues), status_code=503)
+    return {"status": "healthy", "service": "mud-manager"}

@@ -1,7 +1,8 @@
 version: '3.8'
 
 services:
-  postgres:
+  mudbrain-postgres:
+    container_name: mudbrain-postgres
     image: postgres:15
     environment:
       POSTGRES_DB: mudbrain
@@ -15,57 +16,58 @@ services:
       timeout: 5s
       retries: 5
 
-  mud-server:
-    image: rom:2.4b6
+  mudbrain-mud-server:
+    container_name: mudbrain-mud-server
+    image: mudbrain-mud-server:latest
+    build:
+      context: mud-server
+      dockerfile: Dockerfile
     ports:
       - "4000:4000"
     healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 4000"]
+      test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/4000' 2>/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  mud-manager:
-    build:
-      context: .
-      dockerfile: mud-manager/Dockerfile
+  mudbrain-mud-manager:
+    container_name: mudbrain-mud-manager
+    image: mudbrain-mud-manager:latest
+    build: ./mud-manager
     environment:
-      DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@postgres/mudbrain
-      MUD_HOST: mud-server
-      MUD_PORT: "4000"
+      DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@mudbrain-postgres/mudbrain
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-4-5-20251001}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      # OUTPUT_TOKEN_WEIGHT: 5.0
     ports:
       - "8000:8000"
     depends_on:
-      postgres:
+      mudbrain-postgres:
         condition: service_healthy
-      mud-server:
+      mudbrain-mud-server:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  agent-host:
-    build:
-      context: .
-      dockerfile: agent-host/Dockerfile
+  mudbrain-agent-host:
+    container_name: mudbrain-agent-host
+    image: mudbrain-agent-host:latest
+    build: ./agent-host
     environment:
-      DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@postgres/mudbrain
-      MUD_HOST: mud-server
+      DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@mudbrain-postgres/mudbrain
+      MUD_HOST: mudbrain-mud-server
       MUD_PORT: "4000"
-      BROKER_URL: ws://mud-manager:8000/broker
+      MANAGER_URL: http://mudbrain-mud-manager:8000
+      # AGENT_TOKEN_BUDGET_PER_SECOND: 167.0
+      # OUTPUT_TOKEN_WEIGHT: 5.0
     depends_on:
-      mud-manager:
+      mudbrain-mud-manager:
         condition: service_healthy
-    deploy:
-      replicas: 3
-      restart_policy:
-        condition: on-failure
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health')\""]
       interval: 10s
       timeout: 5s
       retries: 5

@@ -1,0 +1,79 @@
+#3000
+Town Square~
+   The heart of Millhaven, a modest cobblestone square. A stone fountain burbles at
+the centre, its water cold and clear. Roads lead east to the market and west to the
+guild hall. The Rusty Flagon pub squats to the south, and a gate to the north opens
+onto the road beyond the walls.
+~
+30 16 1
+D0
+~
+~
+0 -1 3004
+D1
+~
+~
+0 -1 3001
+D2
+~
+~
+0 -1 3003
+D3
+~
+~
+0 -1 3002
+S
+
+#3001
+Market Street~
+   A short cobblestone street. A solid general store dominates the north side, its
+door propped open. The town square lies to the west.
+~
+30 16 1
+D2
+~
+~
+0 -1 3000
+S
+
+#3002
+The Guild Hall~
+   A long stone hall with high ceilings. Banners hang for each of the four guilds.
+Four guildmasters stand at their stations, ready to train those who can pay. The
+town square is to the east.
+~
+30 28 0
+D1
+~
+~
+0 -1 3000
+S
+
+#3003
+The Rusty Flagon~
+   A low-ceilinged pub smelling of woodsmoke and ale. Mismatched tables crowd the
+floor. The innkeeper polishes a mug behind the bar. The town square is to the north.
+~
+30 28 0
+D0
+~
+~
+0 -1 3000
+S
+
+#3004
+City Gate~
+   The northern edge of Millhaven where cobblestones give way to packed dirt. The
+town square lies to the south; the road north leads toward the forest.
+~
+30 16 1
+D0
+~
+~
+0 -1 3100
+D2
+~
+~
+0 -1 3000
+S
+$

@@ -1,6 +1,6 @@
 # MudBrain Specifications
 
-LLM-driven agents learning to survive in a ROM MUD world.
+LLM-driven agents learning to survive in a MUD world.
 
 ## Documents
 
@@ -10,7 +10,7 @@ LLM-driven agents learning to survive in a ROM MUD world.
 | [agent_loop.md](agent_loop.md) | The agent decision cycle |
 | [agent_host.md](agent_host.md) | Agent process: conversation, action queue, MUD I/O |
 | [mud_manager.md](mud_manager.md) | mud-manager service: lifecycle, LLM broker, news generation |
-| [mud_integration.md](mud_integration.md) | ROM MUD: connection, character creation, death detection, logging |
+| [mud_integration.md](mud_integration.md) | MUD: connection, character creation, death detection, logging |
 | [database_schema.md](database_schema.md) | PostgreSQL schema |
 | [docker.md](docker.md) | Docker Compose stack and scaling |
 | [mvp_scope.md](mvp_scope.md) | MVP definition and scaling phases |

@@ -1,0 +1,21 @@
+#32
+The Cellar~
+3200 3299 30 2
+* Giant Rats (wander, drop meat)
+M 0 3200 2 3200
+G 0 3200 2
+M 0 3200 2 3200
+G 0 3200 2
+* Skeletons (wander, one carries torch)
+M 0 3201 2 3201
+E 0 3201 1 16
+E 0 3202 1 11
+G 0 3000 1
+M 0 3201 2 3201
+E 0 3201 1 16
+E 0 3202 1 11
+* Cult Fanatic (sentinel, equipped)
+M 0 3202 1 3202
+E 0 3204 1 16
+E 0 3203 1 5
+S

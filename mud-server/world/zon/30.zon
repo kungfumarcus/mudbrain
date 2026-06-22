@@ -1,0 +1,17 @@
+#30
+Millhaven~
+3000 3099 10 2
+* City Guard (wanders 3000/3001/3004)
+M 0 3000 1 3000
+* Shopkeeper
+M 0 3001 1 3001
+* Innkeeper
+M 0 3002 1 3003
+* Guild Masters
+M 0 3003 1 3002
+M 0 3004 1 3002
+M 0 3005 1 3002
+M 0 3006 1 3002
+* Fountain
+O 0 3007 1 3000
+S

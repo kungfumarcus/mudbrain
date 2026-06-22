@@ -1,0 +1,45 @@
+#3200
+Top of the Cellar Stairs~
+   Damp stone steps lead down from a wooden hatch. The air smells of mildew and
+something older. A rough passage leads north into the dark. A wooden ladder leads
+back up.
+~
+32 9 0
+D0
+~
+~
+0 -1 3201
+D4
+~
+~
+0 -1 3003
+S
+
+#3201
+Cellar Passage~
+   A low stone passage, walls slick with moisture. Old barrels line one side, long
+since empty. The passage continues north and south back to the stairs.
+~
+32 9 0
+D0
+~
+~
+0 -1 3202
+D2
+~
+~
+0 -1 3200
+S
+
+#3202
+The Vault~
+   A vaulted stone chamber beneath the cellar. Strange symbols are carved into the
+walls. Whatever was once stored here was not wine. The only exit is south.
+~
+32 9 0
+D2
+~
+~
+0 -1 3201
+S
+$

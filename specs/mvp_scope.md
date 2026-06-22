@@ -2,11 +2,11 @@
 
 ## Goal
 
-Run 2–3 agents stably in the ROM MUD world, demonstrating that the LLM-driven architecture works end-to-end.
+Run 2–3 agents stably in the MUD world, demonstrating that the LLM-driven architecture works end-to-end.
 
 ## MVP Success Criteria
 
-1. Agents connect to ROM MUD, complete character creation, and enter the world
+1. Agents connect to MUD, complete character creation, and enter the world
 2. Agents take actions continuously via the LLM broker loop
 3. Agents survive long enough to accumulate meaningful `general` context
 4. Agents respawn after death with `general` context intact
@@ -25,7 +25,7 @@ Learning and strategic improvement are not MVP criteria. An agent that makes rea
 
 ## Scaling Phases
 
-### Phase 1 — MVP (3 agents, 3 Ollama instances)
+### Phase 1 — MVP (3 agents, Anthropic API)
 Validate the full loop: LLM broker, agent cycle, character creation, death/respawn, postgres persistence.
 
 ### Phase 2 — Population (10–15 agents)
@@ -35,7 +35,7 @@ Increase agent count. Introduce culling. Run fitness scoring. Verify broker hand
 Implement seeded spawning: new agents receive `general` context combined from top performers. An LLM broker call merges N `general` summaries into one coherent knowledge base. The new agent inherits accumulated wisdom.
 
 ### Phase 4 — Hardware upgrade
-Move to target hardware with discrete GPU and more RAM. Swap Ollama model for a larger one (7B–8B). Increase MUD tick speed. Scale agent population.
+Move to target hardware. Evaluate local inference (Ollama 7B–8B) vs continued API use at scale. Increase MUD tick speed. Scale agent population.
 
 ## Context Combination (Phase 3 detail)
 

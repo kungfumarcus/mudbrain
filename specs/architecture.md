@@ -4,7 +4,7 @@
 
 ```
 ┌─────────────────────────────────────────┐
-│             ROM MUD Server              │
+│           MUD Server          │
 │   (single game world, all agents        │
 │    connect via telnet)                  │
 └──────────────────┬──────────────────────┘
@@ -53,7 +53,7 @@
 ## Services
 
 ### mud-server
-ROM 2.4b6 MUD. The game world. Agents connect via telnet on port 4000. No modifications to game logic — only configuration changes (tick speed, player limits).
+The game world. Agents connect via telnet on port 4000. Built from MUD 3.1 source with configurable combat pulse rate.
 
 ### agent-host (N replicas)
 One container per agent. Manages the telnet connection, fires action queues, accumulates mud_buffer, and holds a persistent WebSocket to mud-manager's LLM broker. See [agent_host.md](agent_host.md).
@@ -100,7 +100,7 @@ agent-host reconnects to MUD → logs in → new characters row → cycle resume
 ### Fitness and culling
 ```
 mud-manager periodically queries characters table for xp/playtime per agent
-bottom performers culled (ROM character frozen, agent marked culled)
+bottom performers culled (MUD character frozen, agent marked culled)
 new agents seeded from top performers' general context
 ```
 

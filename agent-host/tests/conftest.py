@@ -1,0 +1,5 @@
+import os
+
+os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost/test")
+os.environ.setdefault("MANAGER_URL", "http://localhost:8000")
+os.environ.setdefault("MUD_HOST", "localhost")

@@ -6,7 +6,7 @@ Single PostgreSQL instance. All services read and write here.
 
 **Agent tables** — relate to the persistent AI entity. This is what gets culled, seeded, and carries lineage.
 
-**Character tables** — relate to a specific ROM character the agent is currently or previously controlling. One active character per agent at a time.
+**Character tables** — relate to a specific MUD character the agent is currently or previously controlling. One active character per agent at a time.
 
 ---
 
@@ -18,9 +18,10 @@ Single PostgreSQL instance. All services read and write here.
 CREATE TABLE agents (
     id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     agent_name      VARCHAR(50) UNIQUE NOT NULL,   -- human-readable system identifier
-    character_name  VARCHAR(50) UNIQUE,            -- ROM character name; null until first creation completes
+    character_name  VARCHAR(50) UNIQUE,            -- MUD character name; null until first creation completes
     character_class VARCHAR(20),                   -- fixed for agent lifetime
     character_race  VARCHAR(20),                   -- fixed for agent lifetime
+    password        VARCHAR(100),                  -- MUD login password for this agent's user account
     status          VARCHAR(20) DEFAULT 'spawning', -- spawning / active / culled
     system_prompt   TEXT NOT NULL,
     general         TEXT DEFAULT '',               -- LLM-written world knowledge, persists across characters
@@ -30,11 +31,11 @@ CREATE TABLE agents (
 );
 ```
 
-`character_class` and `character_race` are fixed for the agent's lifetime so that `general` context remains relevant across deaths. On respawn the agent always re-enters as the same ROM character. When a new agent is seeded from a top performer, it receives the same class and race so the inherited `general` context stays applicable.
+`character_class` and `character_race` are fixed for the agent's lifetime so that `general` context remains relevant across deaths. On respawn the agent always re-enters as the same MUD character. When a new agent is seeded from a top performer, it receives the same class and race so the inherited `general` context stays applicable.
 
 `general` is updated after every LLM response and persists when a character dies.
 
-When an agent is culled, mud-manager sets `status = 'culled'` and issues a `freeze` command for the ROM character. Culled agents are never reassigned.
+When an agent is culled, mud-manager sets `status = 'culled'` and issues a `freeze` command for the MUD character. Culled agents are never reassigned.
 
 ---
 
@@ -93,10 +94,15 @@ CREATE TABLE llm_interactions (
     responded_at      TIMESTAMP,
     mud_buffer        TEXT,
     last_commands     JSONB,
-    response_raw      TEXT,
-    actions           JSONB,
-    immediate_written TEXT,
-    general_written   TEXT,
+    response_raw       TEXT,
+    actions            JSONB,
+    immediate_written  TEXT,
+    general_written    TEXT,
+    input_tokens       INTEGER,
+    output_tokens      INTEGER,
+    cache_read_tokens  INTEGER,  -- tokens served from cache (cheap)
+    cache_write_tokens INTEGER,  -- tokens written to cache (one-time cost)
+    model_used         VARCHAR(100),  -- model that served this call
     error             TEXT
 );
 ```
