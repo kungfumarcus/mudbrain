@@ -1,0 +1,35 @@
+---
+description: MudBrain project context
+alwaysApply: true
+---
+
+# MudBrain
+
+Experimental platform: LLM-driven players in a CircleMUD world. Long-term goal is fitness measurement and genetic evolution — breed agents that gain XP efficiently (per token and per time).
+
+## Stack
+
+CircleMUD game server · Python agent loop and orchestration/LLM broker · PostgreSQL · Docker Compose (Podman on this machine).
+
+## Principles
+
+- Current work lives in `TODO.md` at the repo root.
+- Scale up over time: get one agent working simply, then add complexity (map, population, evolution).
+
+## Build & deploy
+
+All commands from repo root via `scripts/`. Podman implements Compose (`podman compose`).
+
+| Change | Action |
+|--------|--------|
+| Python service code | `.\scripts\build.ps1 -Target manager` or `-Target agent`; shared lib → `-Target all` |
+| MUD C patches / Dockerfile | `.\scripts\build.ps1 -Target mud` |
+| World files only (`mud-server/world/`) | No rebuild — `.\scripts\restart-mud.ps1` |
+| Schema / fresh database | `.\scripts\reset.ps1` (stops, wipes volumes, starts) |
+| Normal start / stop | `.\scripts\up.ps1` / `.\scripts\down.ps1` |
+
+After rebuilding an image, recreate that service so it picks up the new tag: `podman compose up -d --force-recreate mudbrain-mud-manager` (swap service name as needed). `up.ps1` does this for all services.
+
+Set `ANTHROPIC_API_KEY` (and optional `POSTGRES_PASSWORD`, `LLM_MODEL`) before first start. Dashboard: http://localhost:8000/dashboard · MUD telnet: localhost:4000 · Manual play: `play.bat`.
+
+Details: `docs/dev.md`.
