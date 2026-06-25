@@ -3,9 +3,12 @@
 import asyncio
 import json
 import re
+from pathlib import Path
+from typing import Any
 
 import asyncpg
 import litellm
+import yaml
 from fastapi import APIRouter, BackgroundTasks
 
 import console
@@ -15,41 +18,81 @@ router = APIRouter()
 
 _pool: asyncpg.Pool | None = None
 
+_PROMPTS_DIR = Path(__file__).parent / "prompts"
+_SYSTEM_PROMPT = (_PROMPTS_DIR / "system_prompt.txt").read_text()
+_WORLD_GUIDE = (_PROMPTS_DIR / "world_guide.txt").read_text()
+
 
 def set_pool(pool: asyncpg.Pool) -> None:
     global _pool
     _pool = pool
 
 
+async def _agent_stats(conn: asyncpg.Connection, agent_id: str) -> dict:
+    row = await conn.fetchrow(
+        "SELECT death_count, cycles_this_life FROM agents WHERE id = $1",
+        agent_id,
+    )
+    total_cycles = await conn.fetchval(
+        "SELECT COUNT(*) FROM llm_interactions WHERE agent_id = $1",
+        agent_id,
+    ) or 0
+    return {
+        "total_cycles": total_cycles,
+        "deaths": row["death_count"] if row else 0,
+        "cycles_this_life": row["cycles_this_life"] if row else 0,
+    }
+
+
+def _render(template: str, variables: dict) -> str:
+    result = template
+    for k, v in variables.items():
+        result = result.replace(f"${k}", str(v))
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _to_yaml_str(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return yaml.dump(value, default_flow_style=False, allow_unicode=True).rstrip()
+
+
 # ---------------------------------------------------------------------------
 # Response parsing
 # ---------------------------------------------------------------------------
 
-def _parse_response(text: str) -> dict | None:
-    """Extract a JSON object from LLM output.
+def _parse_response(text: str) -> tuple[dict | None, str | None]:
+    """Parse a YAML dict from LLM output.
 
-    Tries direct parse, then markdown fence, then a broad regex scan.
+    Tries direct parse, then markdown fence extraction.
+    Returns (parsed_dict, error_message).
     """
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        pass
-
-    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
-    if match:
+    def _try(s: str) -> dict | None:
         try:
-            return json.loads(match.group(1))
-        except json.JSONDecodeError:
+            result = yaml.safe_load(s)
+            if isinstance(result, dict):
+                return result
+        except yaml.YAMLError:
             pass
+        return None
 
-    match = re.search(r"\{[^{}]*\"actions\"[^{}]*\}", text, re.DOTALL)
+    parsed = _try(text)
+    if parsed is not None:
+        return parsed, None
+
+    match = re.search(r"```(?:yaml)?\s*(.*?)\s*```", text, re.DOTALL)
     if match:
-        try:
-            return json.loads(match.group(0))
-        except json.JSONDecodeError:
-            pass
+        parsed = _try(match.group(1))
+        if parsed is not None:
+            return parsed, None
 
-    return None
+    return None, f"YAML parse failed: {text[:200]}"
 
 
 # ---------------------------------------------------------------------------
@@ -59,7 +102,7 @@ def _parse_response(text: str) -> dict | None:
 async def call_with_context(
     system_prompt: str,
     user_content: str,
-    general: str = "",
+    general: Any = None,
     model: str | None = None,
 ) -> tuple[dict, dict | None, str | None]:
     """LLM call with cached system prompt and cached general memory block.
@@ -70,14 +113,13 @@ async def call_with_context(
     Returns (parsed_response, usage_dict, error_str).
     """
     model = model or settings.llm_model
-    empty = {"actions": [], "immediate": "", "general": ""}
+    empty = {"actions": [], "immediate": None, "general": None}
 
-    # Build user message blocks: optional cached general + current-turn content
     user_blocks = []
-    if general:
+    if general is not None:
         user_blocks.append({
             "type": "text",
-            "text": f"## general\n{general}",
+            "text": f"## general\n{_to_yaml_str(general)}",
             "cache_control": {"type": "ephemeral"},
         })
     user_blocks.append({"type": "text", "text": user_content})
@@ -112,14 +154,17 @@ async def call_with_context(
             "model_used": model,
         }
 
-
-        parsed = _parse_response(raw)
+        parsed, parse_error = _parse_response(raw)
         if parsed is None:
-            return empty, usage_dict, f"JSON parse failed: {raw[:200]}"
+            return empty, usage_dict, parse_error
+
+        actions = parsed.get("actions")
+        if actions is not None and not isinstance(actions, list):
+            return empty, usage_dict, f"'actions' must be a YAML list, got: {type(actions).__name__}"
 
         parsed.setdefault("actions", [])
-        parsed.setdefault("immediate", "")
-        parsed.setdefault("general", "")
+        parsed.setdefault("immediate", None)
+        parsed.setdefault("general", None)
         return parsed, usage_dict, None
 
     except Exception as exc:
@@ -128,15 +173,46 @@ async def call_with_context(
 
 @router.post("/llm")
 async def llm_endpoint(body: dict, background_tasks: BackgroundTasks) -> dict:
+    agent_id = body.get("agent_id")
+    use_guide = body.get("general") is None or body.get("world_guide_requested", False)
+
+    # Select and render system prompt
+    if use_guide and _pool and agent_id:
+        async with _pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT character_name, character_class FROM agents WHERE id = $1", agent_id
+            )
+            stats = await _agent_stats(conn, agent_id)
+        char_class = (row["character_class"] or "warrior").lower() if row else "warrior"
+        starting_weapon = "a staff" if char_class in ("cleric", "mage") else "a dagger"
+        variables = {
+            "character_name": row["character_name"] if row else "",
+            "character_class": char_class.capitalize(),
+            "starting_weapon": starting_weapon,
+            "output_token_weight": settings.output_token_weight,
+            **stats,
+        }
+        system_prompt = _render(_WORLD_GUIDE, variables)
+    else:
+        async with _pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT character_name, character_class FROM agents WHERE id = $1", agent_id
+            ) if _pool and agent_id else None
+        char_class = (row["character_class"] or "warrior").lower() if row else "warrior"
+        system_prompt = _render(_SYSTEM_PROMPT, {
+            "character_name": row["character_name"] if row else "",
+            "character_class": char_class.capitalize(),
+            "output_token_weight": settings.output_token_weight,
+        })
+
     response, usage, error = await call_with_context(
-        system_prompt=body["system_prompt"],
+        system_prompt=system_prompt,
         user_content=body["user_content"],
-        general=body.get("general", ""),
+        general=body.get("general"),
         model=body.get("model"),
     )
     if error:
         print(f"[llm_broker] error: {error}")
-    agent_id = body.get("agent_id")
     if not error and agent_id and _pool:
         actions = response.get("actions") or []
         if actions:

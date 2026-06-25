@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     mud_host: str = "mudbrain-mud-server"
     mud_port: int = 4000
     observer_password: str = "mudwatcher"
+    agent_session_timeout_seconds: int = 60
 
 
 settings = Settings()

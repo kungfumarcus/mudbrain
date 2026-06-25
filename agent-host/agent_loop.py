@@ -2,45 +2,55 @@
 
 import asyncio
 import json
-import re
+import os
 import sys
 import textwrap
 import time
 from datetime import datetime, timezone
+from typing import Any
+
+import yaml
 
 import asyncpg
 import httpx
 
+from mudbrain_mud import MudClient
 from settings import settings
-from mud_telnet import MudTelnet
 
-_BLOCKED_COMMANDS = frozenset({"quit", "delete", "shutdown", "reboot", "copyover"})
+_BLOCKED_COMMANDS = frozenset({"quit", "delete", "shutdown", "reboot", "copyover", "world guide"})
 
 _BLOCK_WIDTH = 80
 
 
 def _print_block(label: str, text: str) -> None:
-    lines = ["", f"┌─ {label} " + "─" * (_BLOCK_WIDTH - len(label) - 4)]
+    lines = ["", f"+- {label} " + "-" * (_BLOCK_WIDTH - len(label) - 4)]
     for para in text.split("\n"):
         for line in (textwrap.wrap(para, width=_BLOCK_WIDTH - 2) or [""]):
             lines.append(f"| {line}")
-    lines.append("└" + "─" * (_BLOCK_WIDTH - 1))
+    lines.append("+" + "-" * (_BLOCK_WIDTH - 1))
     sys.stdout.write("\n".join(lines) + "\n")
     sys.stdout.flush()
+
+
 _DEATH_PATTERNS = ["You have been KILLED!!", "You are dead!"]
 
-_GENERAL_FLUSH_EVERY = 10
+
+def _to_yaml_str(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    return yaml.dump(value, default_flow_style=False, allow_unicode=True).rstrip()
+
+
+def _parse_memory(raw: str) -> Any:
+    if not raw:
+        return None
+    return yaml.safe_load(raw)
 
 
 class _TokenBalance:
-    """Token bucket throttle — no banking cap, no pre-estimation.
-
-    Accrues tokens at budget_per_second continuously.  Before each LLM call,
-    wait until balance >= 0.  After the call, deduct actual tokens used.
-    The balance can go negative; the next call pays off the deficit.
-
-    Starting at 0 means the first call is always immediate.
-    """
+    """Token bucket throttle — no banking cap, no pre-estimation."""
 
     def __init__(self, budget_per_second: float) -> None:
         self._rate = budget_per_second
@@ -53,7 +63,6 @@ class _TokenBalance:
         self._last = now
 
     async def wait(self) -> float:
-        """Wait until balance >= 0.  Returns seconds actually slept."""
         self._accrue()
         if self._balance >= 0:
             return 0.0
@@ -68,11 +77,6 @@ class _TokenBalance:
 
 
 def _cost_weighted_tokens(usage: dict, output_weight: float) -> int:
-    """Convert raw token counts to throttle cost using pricing ratios.
-
-    Cache reads are cheap (0.1×), cache writes are slightly above input (1.25×),
-    output tokens are the expensive ones (default 5× for Haiku).
-    """
     return int(
         (usage.get("input_tokens") or 0) * 1.0
         + (usage.get("output_tokens") or 0) * output_weight
@@ -81,7 +85,6 @@ def _cost_weighted_tokens(usage: dict, output_weight: float) -> int:
     )
 
 
-# Class selection letters for this CircleMUD fork ([C]leric [T]hief [W]arrior [M]agic-user)
 _CLASS_MAP = {
     "magic user": "M", "mage": "M", "wizard": "M",
     "cleric": "C", "priest": "C",
@@ -104,14 +107,15 @@ class AgentLoop:
         self.db_url = db_url
         self.state = "idle"
 
+        self._agent_host_name: str = os.environ.get("HOSTNAME", "unknown")
+
         self.agent_id: str | None = None
-        self.character_id: str | None = None
         self.character_name: str | None = None
         self.character_class: str | None = None
         self.password: str | None = None
-        self.system_prompt: str = ""
-        self.general: str = ""
-        self.immediate: str = ""
+        self.general: Any = None
+        self.immediate: Any = None
+        self._world_guide_next: bool = False
 
         def _on_send(t: str) -> None:
             sys.stdout.write(f"\n>>> {t.rstrip(chr(13)+chr(10))}\n")
@@ -121,14 +125,14 @@ class AgentLoop:
             sys.stdout.write(t)
             sys.stdout.flush()
 
-        self._mud: MudTelnet = MudTelnet(on_send=_on_send, on_receive=_on_receive)
+        self._mud: MudClient = MudClient(on_send=_on_send, on_receive=_on_receive)
         self._http: httpx.AsyncClient | None = None
         self._pool: asyncpg.Pool | None = None
         self._throttle = _TokenBalance(settings.agent_token_budget_per_second)
         self._system_message: str | None = None
         self._mud_buffer: str = ""
         self._last_commands: list[str] = []
-        self._cycle: int = 0
+        self._skip_next_mud_read: bool = False
 
     async def run(self) -> None:
         self.state = "starting"
@@ -146,15 +150,15 @@ class AgentLoop:
             await self._http.aclose()
             await self._pool.close()
 
-    # -------------------------------------------------------------------------
-    # Setup
-    # -------------------------------------------------------------------------
-
     async def _assign(self) -> None:
         for attempt in range(10):
             try:
                 async with httpx.AsyncClient() as client:
-                    resp = await client.post(f"{self.manager_url}/assign", timeout=30)
+                    resp = await client.post(
+                        f"{self.manager_url}/assign",
+                        json={"agent_host_name": self._agent_host_name},
+                        timeout=30,
+                    )
                     resp.raise_for_status()
                     data = resp.json()
                 break
@@ -164,13 +168,11 @@ class AgentLoop:
                 print(f"[assign] attempt {attempt + 1} failed: {e} — retrying in 5s")
                 await asyncio.sleep(5)
         self.agent_id = data["agent_id"]
-        self.character_id = data["character_id"]
         self.character_name = data["character_name"]
         self.character_class = data.get("character_class", "warrior")
         self.password = data["password"]
-        self.system_prompt = data["system_prompt"]
-        self.general = data.get("general", "")
-        self.immediate = ""
+        self.general = _parse_memory(data.get("general") or "")
+        self.immediate = _parse_memory(data.get("immediate") or "")
 
     async def _connect_mud(self) -> None:
         await self._mud.connect(self.mud_host, self.mud_port)
@@ -187,15 +189,19 @@ class AgentLoop:
         )
 
         is_new = "did i get that right" in prompt.lower()
+        mid = ""
         if is_new:
             await self._create_character()
+            mid = await self._wait_for_any(["make your choice", ">"], timeout=30)
         else:
             self._mud_send(self.password + "\r\n")
             motd = await self._wait_for_any(["press return", "make your choice", ">"], timeout=30)
             if "press return" in motd.lower():
                 self._mud_send("\r\n")
+                mid = await self._wait_for_any(["make your choice", ">"], timeout=30)
+            else:
+                mid = motd
 
-        mid = await self._wait_for_any(["make your choice", ">"], timeout=30)
         if "make your choice" in mid.lower():
             self._mud_send("1\r\n")
             initial = await self._read_mud(settle=2.0)
@@ -214,7 +220,6 @@ class AgentLoop:
         print(f"[{self.agent_id}] in world")
 
     async def _create_character(self) -> None:
-        """Drive the CircleMUD new-character creation menus."""
         self._mud_send("Y\r\n")
 
         await self._wait_for("give me a password", timeout=10)
@@ -227,35 +232,39 @@ class AgentLoop:
         self._mud_send("M\r\n")
 
         await self._wait_for("select a class", timeout=10)
-        class_num = _CLASS_MAP.get((self.character_class or "warrior").lower(), "4")
-        self._mud_send(class_num + "\r\n")
+        class_letter = _CLASS_MAP.get((self.character_class or "warrior").lower(), "W")
+        self._mud_send(class_letter + "\r\n")
 
         await self._wait_for("press return", timeout=20)
         self._mud_send("\r\n")
 
-    # -------------------------------------------------------------------------
-    # Main loop
-    # -------------------------------------------------------------------------
-
     async def _run_loop(self) -> None:
         while True:
-            if await self._ingest_mud(await self._read_mud(settle=2.0)):
+            if not await self._owns_session():
+                await self._reassign_and_reconnect()
+                continue
+
+            if self._skip_next_mud_read:
+                self._skip_next_mud_read = False
+            elif await self._ingest_mud(await self._read_mud(settle=2.0)):
                 await self._reenter_after_death()
                 continue
 
-            # Wait for token budget; if we slept, drain output that arrived during the wait
-            # so the LLM sees the freshest possible MUD state.
             if await self._throttle.wait() > 0:
-                if await self._ingest_mud(await self._read_mud(settle=0.5)):
+                if self._skip_next_mud_read:
+                    self._skip_next_mud_read = False
+                elif await self._ingest_mud(await self._read_mud(settle=0.5)):
                     await self._reenter_after_death()
                     continue
 
             requested_at = datetime.now(timezone.utc)
+            world_guide_requested = self._world_guide_next
+            self._world_guide_next = False
             r = await self._http.post("/llm", json={
                 "agent_id": self.agent_id,
-                "system_prompt": self.system_prompt,
                 "general": self.general,
                 "user_content": self._build_user_content(),
+                "world_guide_requested": world_guide_requested,
             })
             r.raise_for_status()
             responded_at = datetime.now(timezone.utc)
@@ -267,29 +276,29 @@ class AgentLoop:
 
             self._system_message = response.get("error") or None
             if not self._system_message:
-                new_immediate = response.get("immediate", "")
-                new_general = response.get("general", "")
-                if new_immediate:
+                new_immediate = response.get("immediate")
+                new_general = response.get("general")
+                if new_immediate is not None:
                     self.immediate = new_immediate
-                    _print_block("immediate", self.immediate)
-                if new_general:
+                    _print_block("immediate", _to_yaml_str(self.immediate))
+                if new_general is not None:
                     self.general = new_general
-                    _print_block("general", self.general)
+                    _print_block("general", _to_yaml_str(self.general))
                 sent = []
                 for cmd in (response.get("actions") or []):
-                    if _is_safe(cmd):
+                    if cmd.strip().lower() == "world guide":
+                        self._world_guide_next = True
+                    elif _is_safe(cmd):
                         self._mud_send(cmd + "\r\n")
                         await self._log_session("agent", cmd)
                         sent.append(cmd)
                 self._last_commands = sent
 
-            self._cycle += 1
-            await self._persist_context(flush_general=(self._cycle % _GENERAL_FLUSH_EVERY == 0))
+            await self._persist_context()
             await self._log_interaction(response, requested_at, responded_at)
             self._mud_buffer = ""
 
     async def _ingest_mud(self, text: str) -> bool:
-        """Log mud output and detect death. Returns True if agent died."""
         if not text:
             return False
         await self._log_session("mud", text)
@@ -297,10 +306,6 @@ class AgentLoop:
         if _is_dead(text):
             return True
         return False
-
-    # -------------------------------------------------------------------------
-    # MUD I/O
-    # -------------------------------------------------------------------------
 
     def _mud_send(self, text: str) -> None:
         self._mud.send(text)
@@ -314,24 +319,25 @@ class AgentLoop:
     async def _read_mud(self, settle: float = 2.0) -> str:
         return await self._mud.read_for(settle)
 
-    # -------------------------------------------------------------------------
-    # DB writes
-    # -------------------------------------------------------------------------
-
     async def _log_session(self, direction: str, text: str) -> None:
         async with self._pool.acquire() as conn:
             await conn.execute(
-                "INSERT INTO session_log (character_id, direction, raw_text) VALUES ($1, $2, $3)",
-                self.character_id, direction, text,
+                "INSERT INTO session_log (agent_id, direction, raw_text) VALUES ($1, $2, $3)",
+                self.agent_id, direction, text,
             )
 
-    async def _persist_context(self, flush_general: bool = False) -> None:
-        if flush_general:
-            async with self._pool.acquire() as conn:
-                await conn.execute(
-                    "UPDATE agents SET general = $1 WHERE id = $2",
-                    self.general, self.agent_id,
-                )
+    async def _persist_context(self) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                """
+                UPDATE agents
+                SET general = $1, immediate = $2, cycles_this_life = cycles_this_life + 1
+                WHERE id = $3
+                """,
+                _to_yaml_str(self.general),
+                _to_yaml_str(self.immediate),
+                self.agent_id,
+            )
 
     async def _log_interaction(
         self,
@@ -344,7 +350,7 @@ class AgentLoop:
             await conn.execute(
                 """
                 INSERT INTO llm_interactions (
-                    character_id, requested_at, responded_at,
+                    agent_id, requested_at, responded_at,
                     mud_buffer, last_commands, response_raw,
                     actions, immediate_written, general_written,
                     input_tokens, output_tokens,
@@ -352,15 +358,15 @@ class AgentLoop:
                     model_used, error
                 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
                 """,
-                self.character_id,
+                self.agent_id,
                 requested_at,
                 responded_at,
                 self._mud_buffer,
                 json.dumps(self._last_commands),
-                json.dumps(response),
+                json.dumps(response, default=str),
                 json.dumps(response.get("actions")),
-                response.get("immediate"),
-                response.get("general"),
+                _to_yaml_str(response.get("immediate")),
+                _to_yaml_str(response.get("general")),
                 usage.get("input_tokens"),
                 usage.get("output_tokens"),
                 usage.get("cache_read_tokens"),
@@ -374,53 +380,62 @@ class AgentLoop:
                 self.agent_id,
             )
 
-    # -------------------------------------------------------------------------
-    # Death
-    # -------------------------------------------------------------------------
-
     async def _reenter_after_death(self) -> None:
+        death_text = self._mud_buffer
         self.state = "dead"
-        async with httpx.AsyncClient() as client:
-            await client.post(
-                f"{self.manager_url}/death/{self.character_id}",
-                json={"cause": _classify_death(self._mud_buffer)},
-                timeout=10,
-            )
-        motd = await self._wait_for_any(["press return", "make your choice"], timeout=30)
-        if "press return" in motd.lower():
+        await self._http.post(
+            f"{self.manager_url}/death/{self.agent_id}",
+            json={"cause": _classify_death(death_text)},
+            timeout=10,
+        )
+
+        mid = await self._wait_for_any(["press return", "make your choice", ">"], timeout=30)
+        if "press return" in mid.lower():
             self._mud_send("\r\n")
-            await self._wait_for("make your choice", timeout=30)
-        self._mud_send("1\r\n")
-        self._mud_send("\r\n")
-        initial = await self._read_mud(settle=2.0)
+            mid = await self._wait_for_any(["make your choice", ">"], timeout=30)
+        if "make your choice" in mid.lower():
+            self._mud_send("1\r\n")
+            reentry = await self._read_mud(settle=2.0)
+        else:
+            reentry = mid
+
         self._mud_send("look\r\n")
-        initial += await self._read_mud(settle=1.5)
-        self._mud_buffer = initial
-        await self._log_session("mud", initial)
+        reentry += await self._read_mud(settle=1.5)
+
+        self._mud_buffer = death_text + reentry
+        self._skip_next_mud_read = True
+        await self._log_session("mud", reentry)
         self.state = "running"
         print(f"[{self.agent_id}] back in world after death", flush=True)
 
-    # -------------------------------------------------------------------------
-    # Content assembly
-    # -------------------------------------------------------------------------
+    async def _owns_session(self) -> bool:
+        async with self._pool.acquire() as conn:
+            owner = await conn.fetchval(
+                "SELECT agent_host_name FROM agents WHERE id = $1",
+                self.agent_id,
+            )
+        return owner == self._agent_host_name
+
+    async def _reassign_and_reconnect(self) -> None:
+        print(f"[{self.agent_id}] session reclaimed — reassigning", flush=True)
+        self._mud.close()
+        await self._assign()
+        await self._connect_mud()
+        await self._login()
+        self.state = "running"
 
     def _build_user_content(self) -> str:
-        # general is passed as a separate cached block in the /llm request
         parts = []
         if self._system_message:
             parts.append(f"## system_message\n{self._system_message}")
-        if self.immediate:
-            parts.append(f"## immediate\n{self.immediate}")
+        if self.immediate is not None:
+            parts.append(f"## immediate\n{_to_yaml_str(self.immediate)}")
         if self._mud_buffer:
             parts.append(f"## mud\n{self._mud_buffer}")
         if self._last_commands:
-            parts.append(f"## commands\n{json.dumps(self._last_commands)}")
+            parts.append("## commands\n" + "\n".join(self._last_commands))
         return "\n\n".join(parts) if parts else "(no input)"
 
-
-# ---------------------------------------------------------------------------
-# Pure helpers
-# ---------------------------------------------------------------------------
 
 def _is_safe(cmd: str) -> bool:
     first = cmd.strip().lower().split()

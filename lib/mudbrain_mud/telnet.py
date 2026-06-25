@@ -1,9 +1,4 @@
-"""Shared telnet wrapper for MUD connections.
-
-Handles IAC negotiation via telnetlib3 and provides uniform
-wait_for / read_for / drain / send primitives used by both
-mud-manager (observer) and agent-host (agent loop).
-"""
+"""Low-level telnet I/O via telnetlib3."""
 
 import asyncio
 from typing import Callable

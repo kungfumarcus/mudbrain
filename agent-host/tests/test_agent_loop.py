@@ -1,10 +1,54 @@
-"""Tests for pure helper functions in agent_loop."""
+"""Tests for pure helper functions and session ownership in agent_loop."""
 
 import time
-from unittest.mock import AsyncMock, patch
+import uuid
+from contextlib import asynccontextmanager
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from agent_loop import _TokenBalance, _cost_weighted_tokens, _is_safe, _is_dead, _classify_death
+from agent_loop import AgentLoop, _TokenBalance, _cost_weighted_tokens, _is_safe, _is_dead, _classify_death, _to_yaml_str
+
+
+def _make_loop(hostname="host-abc") -> AgentLoop:
+    loop = AgentLoop(
+        manager_url="http://manager",
+        mud_host="mud",
+        mud_port=4000,
+        db_url="postgresql://x",
+    )
+    loop._agent_host_name = hostname
+    loop.agent_id = str(uuid.uuid4())
+    return loop
+
+
+def _make_pool(fetchval_return) -> MagicMock:
+    conn = AsyncMock()
+    conn.fetchval.return_value = fetchval_return
+    pool = MagicMock()
+
+    @asynccontextmanager
+    async def acquire():
+        yield conn
+
+    pool.acquire = acquire
+    return pool
+
+
+class TestOwnsSession:
+    async def test_returns_true_when_hostname_matches(self):
+        loop = _make_loop("host-abc")
+        loop._pool = _make_pool("host-abc")
+        assert await loop._owns_session() is True
+
+    async def test_returns_false_when_hostname_differs(self):
+        loop = _make_loop("host-abc")
+        loop._pool = _make_pool("host-xyz")
+        assert await loop._owns_session() is False
+
+    async def test_returns_false_when_db_returns_none(self):
+        loop = _make_loop("host-abc")
+        loop._pool = _make_pool(None)
+        assert await loop._owns_session() is False
 
 
 class TestTokenBalance:
@@ -151,6 +195,88 @@ class TestIsDead:
 
     def test_empty_is_not_death(self):
         assert not _is_dead("")
+
+
+class TestToYamlStr:
+    def test_none_returns_empty(self):
+        assert _to_yaml_str(None) == ""
+
+    def test_string_passthrough(self):
+        assert _to_yaml_str("at town square") == "at town square"
+
+    def test_dict_serialised(self):
+        result = _to_yaml_str({"hp": 23, "xp": 0})
+        assert "hp: 23" in result
+
+    def test_deterministic_for_caching(self):
+        d = {"b": 2, "a": 1}
+        assert _to_yaml_str(d) == _to_yaml_str(d)
+
+
+class TestGeneralYamlRoundtrip:
+    def test_yaml_string_deserialised_on_assign(self):
+        import yaml
+        loop = _make_loop()
+        raw = "stats:\n  hp: 23\n  xp: 0\nmap: {}\n"
+        result = yaml.safe_load(raw) if raw else None
+        assert result == {"stats": {"hp": 23, "xp": 0}, "map": {}}
+
+    def test_empty_general_string_gives_none(self):
+        import yaml
+        raw = ""
+        result = yaml.safe_load(raw) if raw else None
+        assert result is None
+
+    def test_dict_general_serialised_for_persist(self):
+        loop = _make_loop()
+        loop.general = {"stats": {"hp": 23}}
+        serialised = _to_yaml_str(loop.general)
+        assert "hp: 23" in serialised
+        assert "stats:" in serialised
+
+    def test_none_general_serialised_as_empty(self):
+        loop = _make_loop()
+        loop.general = None
+        assert _to_yaml_str(loop.general) == ""
+
+
+class TestBuildUserContent:
+    def test_empty_state_returns_no_input(self):
+        loop = _make_loop()
+        loop.immediate = None
+        loop._system_message = None
+        loop._mud_buffer = ""
+        loop._last_commands = []
+        assert loop._build_user_content() == "(no input)"
+
+    def test_immediate_dict_serialised_to_yaml(self):
+        loop = _make_loop()
+        loop.immediate = {"location": "Town Square", "doing": "exploring"}
+        loop._system_message = None
+        loop._mud_buffer = ""
+        loop._last_commands = []
+        content = loop._build_user_content()
+        assert "## immediate" in content
+        assert "location: Town Square" in content
+
+    def test_commands_as_plain_lines(self):
+        loop = _make_loop()
+        loop.immediate = None
+        loop._system_message = None
+        loop._mud_buffer = ""
+        loop._last_commands = ["look", "north"]
+        content = loop._build_user_content()
+        assert "look\nnorth" in content
+
+    def test_system_message_included(self):
+        loop = _make_loop()
+        loop.immediate = None
+        loop._system_message = "YAML parse failed"
+        loop._mud_buffer = ""
+        loop._last_commands = []
+        content = loop._build_user_content()
+        assert "## system_message" in content
+        assert "YAML parse failed" in content
 
 
 class TestClassifyDeath:

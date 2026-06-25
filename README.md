@@ -1,43 +1,49 @@
 # MudBrain
 
-LLM-driven agents learning to survive in a ROM MUD world.
+LLM-driven players learning to survive in a CircleMUD world.
 
 ## Overview
 
-Agents connect to a ROM 2.4b6 MUD via telnet and play autonomously. Each agent is driven by a local LLM (served via Ollama) that reads MUD output and issues commands. The LLM owns its own memory, split into immediate context (current plan and situation) and general context (accumulated world knowledge). General context persists across deaths and can be combined across agents to seed new ones.
+Each player is driven by an LLM (Claude via LiteLLM) that reads MUD output and issues commands. Memory is split into **immediate** (current plan) and **general** (durable knowledge), both persisted in PostgreSQL.
+
+One **agent-host** container runs one player until it performs well enough to scale up.
 
 ## Architecture
 
 ```
-ROM MUD Server
-    ↕ telnet (N agents)
-Agent Hosts (N containers, one per agent)
-    ↕ WebSocket
-mud-manager (LLM broker + lifecycle + news)
-    ↕ HTTP
-Ollama Pool (M LLM instances)
+CircleMUD Server (port 4000)
+    ↕ telnet
+agent-host (one player per container)
+    ↕ HTTP /assign, /llm, /death
+mud-manager (lifecycle + LLM broker + dashboard)
     ↕
-PostgreSQL (all persistent state)
+PostgreSQL
 ```
-
-N agents and M LLM instances scale independently. The broker routes agent requests to idle Ollama instances.
-
-## Key Design Decisions
-
-- **LLM owns its context** — the system does not filter or pre-select what the agent remembers
-- **One agent per container** — clean isolation, scale by adding containers
-- **Actions fired immediately** — all queued commands sent to MUD at once; LLM plans next while MUD processes
-- **Split context** — `immediate` (cleared on death) and `general` (persists, transferable)
-- **No GPU required** — runs CPU-only on developer hardware; swap model when hardware improves
-
-## Specifications
-
-See [specs/](specs/) for full documentation.
 
 ## Stack
 
-- **MUD**: ROM 2.4b6
-- **LLM runtime**: Ollama (default model: Qwen 2.5 3B Q4)
+- **MUD**: CircleMUD 3.1 (Khorlane fork), world in `mud-server/world/`
+- **LLM**: Claude API via LiteLLM (`LLM_MODEL` in compose)
 - **Services**: Python / FastAPI
 - **Database**: PostgreSQL 15
 - **Orchestration**: Docker Compose
+
+## Quick start
+
+```bash
+docker compose down -v   # reset DB/MUD volumes when schema changes
+docker compose up --build
+```
+
+Dashboard: http://localhost:8000/dashboard  
+Manual telnet: `play.bat` or telnet localhost 4000
+
+## Local development
+
+See [docs/dev.md](docs/dev.md) for running pytest without Docker.
+
+World file edits under `mud-server/world/` are volume-mounted — restart the mud-server container to pick them up (no image rebuild). C patches in `mud-server/src_patch/` still require rebuild.
+
+## Specifications
+
+See [specs/](specs/) for historical reference (some details are stale).

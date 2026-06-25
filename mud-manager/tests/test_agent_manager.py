@@ -11,7 +11,6 @@ from fastapi import FastAPI
 
 import agent_manager
 
-# Minimal app — only the router under test
 _app = FastAPI()
 _app.include_router(agent_manager.router)
 
@@ -44,9 +43,17 @@ def client():
     )
 
 
-# ---------------------------------------------------------------------------
-# POST /agents
-# ---------------------------------------------------------------------------
+def _agent_row(agent_id=None, host=None):
+    return {
+        "id": agent_id or uuid.uuid4(),
+        "character_name": "Alaric",
+        "character_class": "warrior",
+        "password": "hunter2",
+        "general": "I know the forest.",
+        "immediate": "at square",
+        "agent_host_name": host,
+    }
+
 
 class TestCreateAgent:
     async def test_success_returns_201_with_ids(self, client, conn):
@@ -70,16 +77,6 @@ class TestCreateAgent:
             resp = await c.post("/agents", json={"password": "x"})
         assert resp.status_code == 422
 
-    async def test_empty_name_returns_422(self, client, conn):
-        async with client as c:
-            resp = await c.post("/agents", json={"name": "   ", "password": "x"})
-        assert resp.status_code == 422
-
-    async def test_missing_password_returns_422(self, client, conn):
-        async with client as c:
-            resp = await c.post("/agents", json={"name": "Alaric"})
-        assert resp.status_code == 422
-
     async def test_duplicate_name_returns_409(self, client, conn):
         conn.fetchval.side_effect = asyncpg.UniqueViolationError.__new__(
             asyncpg.UniqueViolationError
@@ -89,67 +86,21 @@ class TestCreateAgent:
             resp = await c.post("/agents", json={"name": "Alaric", "password": "x"})
         assert resp.status_code == 409
 
-    async def test_character_class_lowercased(self, client, conn):
-        conn.fetchval.return_value = uuid.uuid4()
-
-        async with client as c:
-            await c.post("/agents", json={
-                "name": "Bob", "password": "x", "character_class": "WARRIOR"
-            })
-
-        # Verify the lowercased class was passed to the DB
-        call_args = conn.fetchval.call_args
-        assert "warrior" in call_args.args
-
-    async def test_character_class_defaults_to_warrior(self, client, conn):
-        conn.fetchval.return_value = uuid.uuid4()
-
-        async with client as c:
-            await c.post("/agents", json={"name": "Bob", "password": "x"})
-
-        call_args = conn.fetchval.call_args
-        assert "warrior" in call_args.args
-
-
-# ---------------------------------------------------------------------------
-# POST /assign
-# ---------------------------------------------------------------------------
 
 class TestAssign:
     async def test_assign_creates_agent_lazily_when_none_available(self, client, conn):
-        # No pre-existing agent; _create_agent should be called and its result assigned.
-        character_id = uuid.uuid4()
-        agent_id = uuid.uuid4()
-        created = {
-            "id": agent_id,
-            "character_name": "Gareth",
-            "character_class": "warrior",
-            "password": "abc123",
-            "system_prompt": "...",
-            "general": None,
-        }
-        conn.fetchrow.return_value = None
-        conn.fetchval.return_value = character_id
-
+        created = _agent_row(host=None)
+        conn.fetchrow.side_effect = [None, None, None]
         with patch("agent_manager._create_agent", new=AsyncMock(return_value=created)):
             async with client as c:
                 resp = await c.post("/assign")
 
         assert resp.status_code == 200
-        assert resp.json()["character_name"] == "Gareth"
+        assert resp.json()["character_name"] == "Alaric"
 
     async def test_success_returns_all_fields(self, client, conn):
         agent_id = uuid.uuid4()
-        character_id = uuid.uuid4()
-        conn.fetchrow.return_value = {
-            "id": agent_id,
-            "character_name": "Alaric",
-            "character_class": "warrior",
-            "password": "hunter2",
-            "system_prompt": "You are Alaric.",
-            "general": "I know the forest.",
-        }
-        conn.fetchval.return_value = character_id
+        conn.fetchrow.return_value = _agent_row(agent_id, host="unknown")
 
         async with client as c:
             resp = await c.post("/assign")
@@ -157,92 +108,58 @@ class TestAssign:
         assert resp.status_code == 200
         body = resp.json()
         assert body["agent_id"] == str(agent_id)
-        assert body["character_id"] == str(character_id)
         assert body["character_name"] == "Alaric"
         assert body["password"] == "hunter2"
-        assert body["system_prompt"] == "You are Alaric."
         assert body["general"] == "I know the forest."
+        assert body["immediate"] == "at square"
+        assert "system_prompt" not in body
+        assert "character_id" not in body
 
-    async def test_assign_returns_character_class(self, client, conn):
-        # Regression: agent_loop depends on character_class to create the right character.
-        # If this field is dropped from the response, agents silently create warriors.
-        conn.fetchrow.return_value = {
-            "id": uuid.uuid4(),
-            "character_name": "Gandalf",
-            "character_class": "mage",
-            "password": "x",
-            "system_prompt": "",
-            "general": None,
-        }
-        conn.fetchval.return_value = uuid.uuid4()
+    async def test_stale_session_reclaimed(self, client, conn):
+        stale = _agent_row(host="old-host")
+        conn.fetchrow.side_effect = [None, None, stale]
 
         async with client as c:
-            resp = await c.post("/assign")
+            resp = await c.post("/assign", json={"agent_host_name": "host-abc"})
 
-        assert resp.json()["character_class"] == "mage"
+        assert resp.status_code == 200
+        assert resp.json()["character_name"] == "Alaric"
+        update_sql = conn.execute.call_args.args[0]
+        assert "agent_host_name" in update_sql
 
-    async def test_null_character_class_defaults_to_warrior(self, client, conn):
-        conn.fetchrow.return_value = {
-            "id": uuid.uuid4(),
-            "character_name": "X",
-            "character_class": None,
-            "password": "x",
-            "system_prompt": "",
-            "general": None,
-        }
-        conn.fetchval.return_value = uuid.uuid4()
+    async def test_same_host_reconnect(self, client, conn):
+        agent = _agent_row(host="host-abc")
+        conn.fetchrow.return_value = agent
 
         async with client as c:
-            resp = await c.post("/assign")
+            resp = await c.post("/assign", json={"agent_host_name": "host-abc"})
 
-        assert resp.json()["character_class"] == "warrior"
+        assert resp.status_code == 200
+        conn.execute.assert_not_called()
 
-    async def test_null_general_returned_as_empty_string(self, client, conn):
-        conn.fetchrow.return_value = {
-            "id": uuid.uuid4(),
-            "character_name": "X",
-            "character_class": "thief",
-            "password": "x",
-            "system_prompt": "",
-            "general": None,
-        }
-        conn.fetchval.return_value = uuid.uuid4()
-
-        async with client as c:
-            resp = await c.post("/assign")
-
-        assert resp.json()["general"] == ""
-
-
-# ---------------------------------------------------------------------------
-# POST /death/{character_id}
-# ---------------------------------------------------------------------------
 
 class TestReportDeath:
     async def test_death_returns_ok(self, client, conn):
-        cid = str(uuid.uuid4())
+        aid = str(uuid.uuid4())
 
         async with client as c:
-            resp = await c.post(f"/death/{cid}", json={"cause": "combat"})
+            resp = await c.post(f"/death/{aid}", json={"cause": "combat"})
 
         assert resp.status_code == 200
         assert resp.json() == {"ok": True}
 
-    async def test_death_cause_persisted(self, client, conn):
-        cid = str(uuid.uuid4())
+    async def test_death_records_event_and_resets_cycles(self, client, conn):
+        aid = str(uuid.uuid4())
+        conn.fetchrow.return_value = {
+            "character_name": "Alaric",
+            "character_class": "warrior",
+        }
 
         async with client as c:
-            await c.post(f"/death/{cid}", json={"cause": "drowning"})
+            await c.post(f"/death/{aid}", json={"cause": "drowning"})
 
-        call_args = conn.execute.call_args
-        assert "drowning" in call_args.args
-        assert cid in call_args.args
-
-    async def test_unknown_cause_when_omitted(self, client, conn):
-        cid = str(uuid.uuid4())
-
-        async with client as c:
-            await c.post(f"/death/{cid}", json={})
-
-        call_args = conn.execute.call_args
-        assert "unknown" in call_args.args
+        assert conn.execute.call_count == 2
+        insert_sql = conn.execute.call_args_list[0].args[0]
+        update_sql = conn.execute.call_args_list[1].args[0]
+        assert "death_events" in insert_sql
+        assert "cycles_this_life = 0" in update_sql

@@ -1,8 +1,9 @@
 import os
+import sys
+from pathlib import Path
 
-# Set required env vars before any service module is imported.
-# These are never used for real connections in unit tests — they just
-# satisfy pydantic-settings' required-field validation at import time.
-os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost/test")
-os.environ.setdefault("MANAGER_URL", "http://localhost:8000")
-os.environ.setdefault("MUD_HOST", "localhost")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+os.environ.setdefault("DATABASE_URL", "postgresql://mudbrain:mudbrain@localhost/mudbrain")

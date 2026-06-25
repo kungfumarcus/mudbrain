@@ -1,5 +1,10 @@
 import os
+import sys
+from pathlib import Path
 
-os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost/test")
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+os.environ.setdefault("DATABASE_URL", "postgresql://mudbrain:mudbrain@localhost/mudbrain")
 os.environ.setdefault("MANAGER_URL", "http://localhost:8000")
-os.environ.setdefault("MUD_HOST", "localhost")

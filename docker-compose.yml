@@ -24,6 +24,10 @@ services:
       dockerfile: Dockerfile
     ports:
       - "4000:4000"
+    volumes:
+      - ./mud-server/world:/mud/lib/world
+      - mud_player_data:/mud/lib/plrobjs
+      - mud_player_index:/mud/lib/etc
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'echo >/dev/tcp/127.0.0.1/4000' 2>/dev/null"]
       interval: 10s
@@ -33,12 +37,13 @@ services:
   mudbrain-mud-manager:
     container_name: mudbrain-mud-manager
     image: mudbrain-mud-manager:latest
-    build: ./mud-manager
+    build:
+      context: .
+      dockerfile: mud-manager/Dockerfile
     environment:
       DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@mudbrain-postgres/mudbrain
       LLM_MODEL: ${LLM_MODEL:-claude-haiku-4-5-20251001}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      # OUTPUT_TOKEN_WEIGHT: 5.0
     ports:
       - "8000:8000"
     depends_on:
@@ -55,14 +60,14 @@ services:
   mudbrain-agent-host:
     container_name: mudbrain-agent-host
     image: mudbrain-agent-host:latest
-    build: ./agent-host
+    build:
+      context: .
+      dockerfile: agent-host/Dockerfile
     environment:
       DATABASE_URL: postgresql://mudbrain:${POSTGRES_PASSWORD:-mudbrain}@mudbrain-postgres/mudbrain
       MUD_HOST: mudbrain-mud-server
       MUD_PORT: "4000"
       MANAGER_URL: http://mudbrain-mud-manager:8000
-      # AGENT_TOKEN_BUDGET_PER_SECOND: 167.0
-      # OUTPUT_TOKEN_WEIGHT: 5.0
     depends_on:
       mudbrain-mud-manager:
         condition: service_healthy
@@ -74,3 +79,5 @@ services:
 
 volumes:
   postgres_data:
+  mud_player_data:
+  mud_player_index:
